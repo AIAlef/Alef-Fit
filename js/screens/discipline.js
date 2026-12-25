@@ -177,13 +177,29 @@ Screens.discipline = (function () {
     return lines.join('\n');
   }
 
-  /* v0.69 (Alef's template): TEXT ONLY — no checkboxes, markers or tags.
-     Done subtasks get "(done)" before the title; the note follows after
-     a blank line under its own "note:" heading, lines unindented. */
-  function fmtTaskTextPlain(t) {
-    var lines = ['- ' + (t.title || '')];
+  /* v0.74 (Alef's templates) — the SINGLE-task export. Title alone on the
+     first line, subtasks flush left, the note after a blank line under its
+     own "note:" heading (lines unindented).
+     TEXT ONLY: "-sub" / "-(done) sub", no markers or tags.
+     DETAILED:  markers after the title ("[High][Now][Protected] #tag"),
+                "-sub" = undone, "xsub" = done.
+     The list / Vault exports keep fmtTaskText above. */
+  function fmtOneTask(t, detail, tagName) {
+    var head = t.title || '';
+    if (detail) {
+      var br = '';
+      if (t.prio && t.prio !== 'none') br += '[' + prioName(t.prio) + ']';
+      if (t.now || t.cat === 'now') br += '[Now]';
+      else if (t.startDate) br += '[@' + t.startDate + (t.startTime ? ' ' + t.startTime : '') + ']';
+      else if (t.nowAt) br += '[@' + t.nowAt + ']';
+      if (t.locked) br += '[Protected]';
+      var tags = (t.tags || []).map(function (id) { return (tagName || {})[id]; }).filter(Boolean);
+      if (br) head += ' ' + br;
+      if (tags.length) head += ' ' + tags.map(function (n) { return '#' + n; }).join(' ');
+    }
+    var lines = [head];
     (t.subs || []).forEach(function (s) {
-      lines.push('    - ' + (s.done ? '(done) ' : '') + (s.title || ''));
+      lines.push((detail ? (s.done ? 'x' : '-') : (s.done ? '-(done) ' : '-')) + (s.title || ''));
     });
     if (t.note && String(t.note).trim()) {
       lines.push('');
@@ -192,6 +208,8 @@ Screens.discipline = (function () {
     }
     return lines.join('\n');
   }
+  function fmtTaskTextPlain(t) { return fmtOneTask(t, false); }
+  function fmtTaskTextDetail(t, tagName) { return fmtOneTask(t, true, tagName); }
 
   /* selected categories → one text document; grouping mirrors draw():
      Now-flagged tasks live under TODAY, done tasks sink to the bottom */
@@ -303,17 +321,17 @@ Screens.discipline = (function () {
 
   /* task-sheet button: this one task (current, unsaved edits included).
      v0.69 (Alef): a toggle right of the "Export task" title picks the
-     template — ON = Text only (the default), OFF = Detailed list (the
-     full to-do formatting with checkboxes and markers). */
+     template — ON = Text only (the default), OFF = Detailed list
+     (markers + x for done subtasks). v0.74: header "Alef.do DD-MM-YYYY". */
   function exportOneTask(t, cats) {
     tagNameMap().then(function (tagName) {
       var cat = null;
       (cats || []).forEach(function (c) { if (c.id === (t.cat || 'today')) cat = c; });
       var textOnly = true;                      /* Alef: Text only default */
       function compose() {
-        return 'Alef.do task — ' + DB.todayISO() + '\n' +
-          (cat ? 'List: ' + cat.name + '\n' : '') + '\n' +
-          (textOnly ? fmtTaskTextPlain(t) : fmtTaskText(t, tagName)) + '\n';
+        return 'Alef.do ' + DB.todayISO().split('-').reverse().join('-') + '\n' +
+          (cat ? 'List:' + cat.name + '\n' : '') + '\n' +
+          (textOnly ? fmtTaskTextPlain(t) : fmtTaskTextDetail(t, tagName)) + '\n';
       }
       var body = UI.el('<div><textarea class="exp-prev" readonly></textarea></div>');
       var prev = body.querySelector('.exp-prev');
@@ -3903,7 +3921,7 @@ Screens.discipline = (function () {
      New entries prefill with the last session's numbers. */
 
   return { render: render, TIMED_ALERTS: TIMED_ALERTS, ALLDAY_ALERTS: ALLDAY_ALERTS,
-    _fmtTaskText: fmtTaskText, _fmtTaskTextPlain: fmtTaskTextPlain,
+    _fmtTaskText: fmtTaskText, _fmtTaskTextPlain: fmtTaskTextPlain, _fmtTaskTextDetail: fmtTaskTextDetail,
     _buildTodoExport: buildTodoExport,
     _tomorrowISO: tomorrowISO, _tdMovePlan: tdMovePlan,
     _thumbFromVideoBuf: thumbFromVideoBuf, _mkThumb: MK_THUMB,
